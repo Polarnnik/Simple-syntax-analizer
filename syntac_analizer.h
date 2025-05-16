@@ -29,6 +29,7 @@ private:
     void ParseSECOND_VAR();
     void ParseEND();
 
+    void SkipErrorTokens();
     bool Match(TokenType expectedType);
     bool Check(TokenType type) const;
     LexicalToken Consume();

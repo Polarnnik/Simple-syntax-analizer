@@ -35,11 +35,12 @@ const std::vector<SyntaxError>& SyntaxAnalyzer::GetErrors() const {
 
 void SyntaxAnalyzer::ParseSTART() {
     if (!Match(TokenType::ScannerKeyword)) {
-        if (Peek().type != TokenType::EndOfFile) {
-            Consume();
-        }
         Synchronize({TokenType::Identifier, TokenType::Equals, TokenType::NewKeyword, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
-        if (Peek().type != TokenType::Identifier && Peek().type != TokenType::Equals && Peek().type != TokenType::NewKeyword && Peek().type != TokenType::Semicolon && Peek().type != TokenType::ScannerKeyword) {
+        if (Peek().type != TokenType::Identifier &&
+            Peek().type != TokenType::Equals &&
+            Peek().type != TokenType::NewKeyword &&
+            Peek().type != TokenType::Semicolon &&
+            Peek().type != TokenType::ScannerKeyword) {
             return;
         }
     }
@@ -75,10 +76,10 @@ void SyntaxAnalyzer::ParseNEW() {
 
 void SyntaxAnalyzer::ParseSCANNER_Rule() {
     if (!Match(TokenType::ScannerKeyword)) {
-        if (Peek().type != TokenType::EndOfFile) {
-            Consume();
-        }
-        Synchronize({TokenType::LParen, TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::EndOfFile});
+        // Сообщаем об ошибке отсутствия Scanner
+        // Синхронизируем до токенов, которые могут следовать после new
+        Synchronize({TokenType::LParen, TokenType::Semicolon, TokenType::EndOfFile});
+        // Если после синхронизации не нашли LParen, прекращаем разбор правила
         if (Peek().type != TokenType::LParen) {
             return;
         }
@@ -88,7 +89,7 @@ void SyntaxAnalyzer::ParseSCANNER_Rule() {
 
 void SyntaxAnalyzer::ParseOPENING_PARENTHESIS() {
     if (!Match(TokenType::LParen)) {
-        Synchronize({TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        Synchronize({TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::EndOfFile});
         if (Peek().type != TokenType::Identifier && Peek().type != TokenType::RParen) {
             return;
         }
@@ -98,37 +99,57 @@ void SyntaxAnalyzer::ParseOPENING_PARENTHESIS() {
 
 void SyntaxAnalyzer::ParseSECOND_VAR() {
     if (!Match(TokenType::Identifier)) {
-        Synchronize({TokenType::RParen, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        Synchronize({TokenType::RParen, TokenType::Semicolon, TokenType::EndOfFile});
         if (Peek().type != TokenType::RParen) {
             return;
         }
     }
 
     if (!Match(TokenType::RParen)) {
-        Synchronize({TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        Synchronize({TokenType::Semicolon, TokenType::EndOfFile});
     }
     ParseEND();
 }
 
 void SyntaxAnalyzer::ParseEND() {
     if (!Match(TokenType::Semicolon)) {
-        Synchronize({TokenType::ScannerKeyword, TokenType::EndOfFile});
+        Synchronize({TokenType::EndOfFile});
+        if (Check(TokenType::Semicolon)) {
+            Consume();
+        }
     }
 }
 
 bool SyntaxAnalyzer::Match(TokenType expectedType) {
+    size_t indexBeforeSkip = currentTokenIndex_;
+    SkipErrorTokens();
+    bool anErrorTokenWasSkipped = (currentTokenIndex_ > indexBeforeSkip);
+
     if (expectedType == TokenType::EndOfFile) {
         if (Peek().type == TokenType::EndOfFile) {
             return true;
+        }
+        if (anErrorTokenWasSkipped) {
+            LexicalToken lastSkipped = Previous();
+            std::string msg = "Ожидался Конец файла, но получен ErrorToken ('" + lastSkipped.value + "') перед " + TokenTypeToString(Peek().type);
+            ReportError(msg, Peek().position, Peek().line, Peek().column, Peek().value.length(), TokenType::ErrorToken, lastSkipped.value);
         } else {
             ReportError("Ожидался Конец файла", Peek());
-            return false;
         }
+        return false;
     }
 
     if (Peek().type == TokenType::EndOfFile) {
-        LexicalToken errToken = PreviousOptional().value_or(Peek());
-        ReportError("Ожидался " + TokenTypeToString(expectedType) + ", но достигнут конец файла", errToken);
+        LexicalToken eofToken = Peek();
+        if (anErrorTokenWasSkipped) {
+            LexicalToken lastSkipped = Previous();
+            std::string msg = "Ожидался " + TokenTypeToString(expectedType) +
+                              ", но получен ErrorToken ('" + lastSkipped.value + "') и затем достигнут конец файла";
+            ReportError(msg, eofToken.position, eofToken.line, eofToken.column, 1, TokenType::ErrorToken, lastSkipped.value);
+        } else {
+            LexicalToken errTokenForReport = PreviousOptional().value_or(eofToken);
+            ReportError("Ожидался " + TokenTypeToString(expectedType) + ", но достигнут конец файла", errTokenForReport);
+        }
         return false;
     }
 
@@ -137,13 +158,33 @@ bool SyntaxAnalyzer::Match(TokenType expectedType) {
         return true;
     }
 
-    std::string errMsg = "Ожидался " + TokenTypeToString(expectedType) +
-                         ", но получен " + TokenTypeToString(Peek().type);
-    if (Peek().type == TokenType::Identifier && !Peek().value.empty()) {
-        errMsg += " ('" + Peek().value + "')";
+    if (anErrorTokenWasSkipped) {
+        LexicalToken lastSkippedErrorToken = Previous();
+
+        std::string msg = "Ожидался " + TokenTypeToString(expectedType) +
+                          ", но получен " + TokenTypeToString(TokenType::ErrorToken);
+
+        std::string reportedFoundValue = lastSkippedErrorToken.value;
+        if (Peek().type == TokenType::LParen && !Peek().value.empty()) {
+            reportedFoundValue += Peek().value;
+        }
+
+        ReportError(msg, Peek().position, Peek().line, Peek().column,
+                    Peek().value.length(),
+                    TokenType::ErrorToken,
+                    reportedFoundValue);
+    } else {
+        std::string errMsg = "Ожидался " + TokenTypeToString(expectedType) +
+                             ", но получен " + TokenTypeToString(Peek().type);
+        ReportError(errMsg, Peek());
     }
-    ReportError(errMsg, Peek());
     return false;
+}
+
+void SyntaxAnalyzer::SkipErrorTokens() {
+    while (!IsAtEndRaw() && tokens_[currentTokenIndex_].type == TokenType::ErrorToken) {
+        currentTokenIndex_++;
+    }
 }
 
 

@@ -1,6 +1,6 @@
+// tokenizer.cpp
 #include "tokenizer.h"
 #include <cctype>
-#include <iostream>
 
 const std::unordered_map<std::string, TokenType> Tokenizer::keywords = {
     {"Scanner", TokenType::ScannerKeyword},
@@ -8,8 +8,8 @@ const std::unordered_map<std::string, TokenType> Tokenizer::keywords = {
 };
 
 Tokenizer::Tokenizer(std::string source)
-    : source_(std::move(source)), currentLine_(1), lineStartPos_(0),
-    tokenStartLine_(1), tokenStartColumn_(1)
+    : source_(std::move(source)), currentPos_(0), currentLine_(1), lineStartPos_(0),
+    startPos_(0), tokenStartLine_(1), tokenStartColumn_(1)
 {}
 
 std::vector<LexicalToken> Tokenizer::Tokenize() {
@@ -44,7 +44,6 @@ char Tokenizer::Advance() {
         currentLine_++;
         lineStartPos_ = currentPos_;
     }
-
     return currentChar;
 }
 
@@ -67,21 +66,42 @@ void Tokenizer::AddToken(TokenType type) {
     AddToken(type, std::move(text));
 }
 
-
 const std::vector<SyntaxError>& Tokenizer::GetErrors() const {
     return errors_;
 }
 
 void Tokenizer::ReportError(const std::string& message, size_t position, size_t length) {
     if (position > source_.length()) position = source_.length();
+    size_t actual_length = length;
     if (position + length > source_.length()) {
-        length = (position <= source_.length()) ? source_.length() - position : 0;
+        actual_length = (position <= source_.length()) ? source_.length() - position : 0;
     }
 
-    std::string offendingValue = (length > 0) ? source_.substr(position, length) : "[EOF]";
+    std::string offendingValue = (actual_length > 0) ? source_.substr(position, actual_length) : "[EOF]";
 
-    errors_.emplace_back(message, position, tokenStartLine_, tokenStartColumn_, length,
+    errors_.emplace_back(message, position, tokenStartLine_, tokenStartColumn_, actual_length,
                          TokenType::Unknown, offendingValue);
+}
+
+bool Tokenizer::IsValidIdentifierChar(char ch) const {
+    return std::isalnum(ch);
+}
+
+
+bool Tokenizer::IsTokenDelimiter(char ch) const {
+    if (std::isspace(ch) || ch == '\0') {
+        return true;
+    }
+    switch (ch) {
+    case '=':
+    case ';':
+    case '(':
+    case ')':
+    case '"':
+        return true;
+    default:
+        return false;
+    }
 }
 
 void Tokenizer::ScanToken() {
@@ -93,47 +113,73 @@ void Tokenizer::ScanToken() {
     case ';': AddToken(TokenType::Semicolon); break;
     case '(': AddToken(TokenType::LParen); break;
     case ')': AddToken(TokenType::RParen); break;
-
     case '"': ScanString(); break;
-
     case ' ':
     case '\r':
     case '\t':
     case '\n':
         break;
-
     default:
         if (std::isalpha(c)) {
             currentPos_--;
-            ScanIdentifier();
+            ScanIdentifierOrKeyword();
         } else if (std::isdigit(c)) {
-            ReportError("Числа не поддерживаються этой граматикой", startPos_, 1);
-            while(std::isdigit(Peek())) Advance();
+            currentPos_--;
+            std::string errorNumStr;
+            while(std::isdigit(Peek())) {
+                errorNumStr += Advance();
+            }
+            ReportError("Числа не поддерживаються этой граматикой", startPos_, errorNumStr.length());
+            AddToken(TokenType::ErrorToken, errorNumStr);
         } else {
-            ReportError("Неожиданный символ", startPos_, 1);
+            currentPos_--;
+            std::string errorCharStr;
+
+            while(!IsAtEnd() && !IsTokenDelimiter(Peek()) && !std::isalpha(Peek()) && !std::isdigit(Peek())) {
+                errorCharStr += Advance();
+            }
+
+            if (errorCharStr.empty() && !IsAtEnd()) {
+                errorCharStr += Advance();
+            }
+
+            if (!errorCharStr.empty()) {
+                ReportError("Неожиданный символ или последовательность", startPos_, errorCharStr.length());
+                AddToken(TokenType::ErrorToken, errorCharStr);
+            }
         }
         break;
     }
 }
 
+void Tokenizer::ScanIdentifierOrKeyword() {
 
-void Tokenizer::ScanIdentifier() {
-    while (std::isalnum(Peek())) {
+    while (IsValidIdentifierChar(Peek())) {
         Advance();
     }
-    std::string text = source_.substr(startPos_, currentPos_ - startPos_);
-    TokenType type = TokenType::Identifier;
-    auto keywordIt = keywords.find(text);
-    if (keywordIt != keywords.end()) {
-        type = keywordIt->second;
+
+    if (!IsAtEnd() && !IsTokenDelimiter(Peek())) {
+        while (!IsAtEnd() && !IsTokenDelimiter(Peek())) {
+            Advance();
+        }
+        std::string errorText = source_.substr(startPos_, currentPos_ - startPos_);
+        ReportError("Недопустимая последовательность символов, начинающаяся как идентификатор", startPos_, errorText.length());
+        AddToken(TokenType::ErrorToken, errorText);
+    } else {
+        std::string text = source_.substr(startPos_, currentPos_ - startPos_);
+        TokenType type = TokenType::Identifier;
+        auto keywordIt = keywords.find(text);
+        if (keywordIt != keywords.end()) {
+            type = keywordIt->second;
+        }
+        AddToken(type, text);
     }
-    AddToken(type);
 }
 
 void Tokenizer::ScanString() {
-
     while (Peek() != '"' && !IsAtEnd()) {
         if (Peek() == '\n') {
+            ReportError("Разрыв строки внутри строкового литерала", currentPos_, 1);
             Advance();
         } else {
             Advance();
@@ -142,6 +188,8 @@ void Tokenizer::ScanString() {
 
     if (IsAtEnd()) {
         ReportError("Незавершенная строка", startPos_, currentPos_ - startPos_);
+        std::string errorText = source_.substr(startPos_, currentPos_ - startPos_);
+        AddToken(TokenType::ErrorToken, errorText);
         return;
     }
 

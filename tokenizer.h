@@ -34,8 +34,12 @@ private:
     char PeekNext() const;
 
     void ScanToken();
-    void ScanIdentifier();
+    void ScanIdentifierOrKeyword();
     void ScanString();
+
+    // Вспомогательные функции
+    bool IsValidIdentifierChar(char ch) const;
+    bool IsTokenDelimiter(char ch) const;
 
     void AddToken(TokenType type);
     void AddToken(TokenType type, std::string value);

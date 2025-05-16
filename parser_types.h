@@ -16,7 +16,8 @@ enum class TokenType {
     RParen,
     StringLiteral,
     EndOfFile,
-    Unknown
+    Unknown,
+    ErrorToken
 };
 
 inline std::string TokenTypeToString(TokenType type) {
@@ -30,6 +31,7 @@ inline std::string TokenTypeToString(TokenType type) {
     case TokenType::RParen:         return "'RParen'";
     case TokenType::StringLiteral:  return "String Literal";
     case TokenType::EndOfFile:      return "End of File";
+    case TokenType::ErrorToken:     return "ErrorToken";
     case TokenType::Unknown:        return "Unknown Token";
     default:                        return "<?>";
     }
