@@ -15,122 +15,110 @@ void SyntaxAnalyzer::Parse(const std::vector<LexicalToken>& tokens) {
     currentTokenIndex_ = 0;
     errors_.clear();
 
-    while (!IsAtEnd() && Peek().type != TokenType::EndOfFile) {
-        size_t indexBeforeParseS = currentTokenIndex_;
+    while (Peek().type != TokenType::EndOfFile) {
+        size_t indexBeforeParse = currentTokenIndex_;
 
-        ParseS();
+        ParseSTART();
 
-        if (!IsAtEnd() && currentTokenIndex_ == indexBeforeParseS) {
-            ReportError("Парсер не может продолжить с текущего токена, пропуск", Peek());
+        if (Peek().type != TokenType::EndOfFile && currentTokenIndex_ == indexBeforeParse) {
+            if (errors_.empty() || (errors_.back().position != Peek().position || errors_.back().foundType != Peek().type) ) {
+                ReportError("Парсер не может продолжить с текущего токена, пропуск", Peek());
+            }
             Consume();
         }
     }
 }
 
-
 const std::vector<SyntaxError>& SyntaxAnalyzer::GetErrors() const {
     return errors_;
 }
 
-void SyntaxAnalyzer::ParseS() {
-    ParseV();
-
-    if (Match(TokenType::Equals)) {
-        ParseI();
-    } else {
-        Synchronize({TokenType::NewKeyword, TokenType::Semicolon});
-        if (Check(TokenType::NewKeyword)) {
-            ParseI();
+void SyntaxAnalyzer::ParseSTART() {
+    if (!Match(TokenType::ScannerKeyword)) {
+        if (Peek().type != TokenType::EndOfFile) {
+            Consume();
         }
-        else if (!errors_.empty() && errors_.back().foundType == TokenType::Equals && Peek().type == TokenType::NewKeyword) {
-            ParseI();
-        } else {
+        Synchronize({TokenType::Identifier, TokenType::Equals, TokenType::NewKeyword, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        if (Peek().type != TokenType::Identifier && Peek().type != TokenType::Equals && Peek().type != TokenType::NewKeyword && Peek().type != TokenType::Semicolon && Peek().type != TokenType::ScannerKeyword) {
             return;
         }
     }
-
-    if (!Match(TokenType::Semicolon)) {
-    }
+    ParseVAR();
 }
 
-
-void SyntaxAnalyzer::ParseV() {
-    if (!Match(TokenType::ScannerKeyword)) {
-        Consume();
-        Synchronize({TokenType::Identifier, TokenType::Equals});
-        if (Check(TokenType::Identifier)) {
-            Match(TokenType::Identifier);
-        } else if (!Check(TokenType::Equals)) {
-            return;
-        }
-        return;
-    }
-
+void SyntaxAnalyzer::ParseVAR() {
     if (!Match(TokenType::Identifier)) {
-        Synchronize({TokenType::Equals});
-        return;
+        Synchronize({TokenType::Equals, TokenType::NewKeyword, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        if (Peek().type != TokenType::Equals && Peek().type != TokenType::NewKeyword) {
+            return;
+        }
     }
+
+    if (!Match(TokenType::Equals)) {
+        Synchronize({TokenType::NewKeyword, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        if (Peek().type != TokenType::NewKeyword) {
+            return;
+        }
+    }
+    ParseNEW();
 }
 
-
-void SyntaxAnalyzer::ParseI() {
+void SyntaxAnalyzer::ParseNEW() {
     if (!Match(TokenType::NewKeyword)) {
-        Synchronize({TokenType::ScannerKeyword, TokenType::Semicolon});
-        if (Check(TokenType::ScannerKeyword)) {
-            ParseC();
-        } else {
+        Synchronize({TokenType::ScannerKeyword, TokenType::LParen, TokenType::Semicolon, TokenType::EndOfFile});
+        if (Peek().type != TokenType::ScannerKeyword) {
             return;
         }
-    } else {
-        ParseC();
     }
+    ParseSCANNER_Rule();
 }
 
-
-void SyntaxAnalyzer::ParseC() {
+void SyntaxAnalyzer::ParseSCANNER_Rule() {
     if (!Match(TokenType::ScannerKeyword)) {
-        Synchronize({TokenType::LParen, TokenType::Semicolon});
-        if (!Check(TokenType::LParen)) {
+        if (Peek().type != TokenType::EndOfFile) {
+            Consume();
+        }
+        Synchronize({TokenType::LParen, TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::EndOfFile});
+        if (Peek().type != TokenType::LParen) {
             return;
         }
     }
+    ParseOPENING_PARENTHESIS();
+}
 
+void SyntaxAnalyzer::ParseOPENING_PARENTHESIS() {
     if (!Match(TokenType::LParen)) {
-        Synchronize({TokenType::Identifier, TokenType::StringLiteral, TokenType::RParen, TokenType::Semicolon});
-        if (Check(TokenType::Identifier) || Check(TokenType::StringLiteral)) {
-            ParseR();
-        } else if (Check(TokenType::RParen)) {
-            Match(TokenType::RParen);
-            return;
-        } else {
+        Synchronize({TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        if (Peek().type != TokenType::Identifier && Peek().type != TokenType::RParen) {
             return;
         }
-    } else {
-        ParseR();
     }
+    ParseSECOND_VAR();
+}
 
+void SyntaxAnalyzer::ParseSECOND_VAR() {
+    if (!Match(TokenType::Identifier)) {
+        Synchronize({TokenType::RParen, TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
+        if (Peek().type != TokenType::RParen) {
+            return;
+        }
+    }
 
     if (!Match(TokenType::RParen)) {
-        Synchronize({TokenType::Semicolon});
+        Synchronize({TokenType::Semicolon, TokenType::ScannerKeyword, TokenType::EndOfFile});
     }
+    ParseEND();
 }
 
-
-void SyntaxAnalyzer::ParseR() {
-    if (Check(TokenType::Identifier)) {
-        Match(TokenType::Identifier);
-    } else if (Check(TokenType::StringLiteral)) {
-        Match(TokenType::StringLiteral);
-    } else if (Check(TokenType::RParen)) {
-    } else {
-        ReportError("Ожидался Идентификатор, Строковый литерал или ')' внутри Scanner()", Peek());
-        Synchronize({TokenType::RParen, TokenType::Semicolon});
+void SyntaxAnalyzer::ParseEND() {
+    if (!Match(TokenType::Semicolon)) {
+        Synchronize({TokenType::ScannerKeyword, TokenType::EndOfFile});
     }
 }
 
 bool SyntaxAnalyzer::Match(TokenType expectedType) {
     if (expectedType == TokenType::EndOfFile) {
-        if (IsAtEnd() || Peek().type == TokenType::EndOfFile) {
+        if (Peek().type == TokenType::EndOfFile) {
             return true;
         } else {
             ReportError("Ожидался Конец файла", Peek());
@@ -138,14 +126,8 @@ bool SyntaxAnalyzer::Match(TokenType expectedType) {
         }
     }
 
-    if (IsAtEnd() || Peek().type == TokenType::EndOfFile) {
-        LexicalToken errToken = Previous();
-        if (errToken.type == TokenType::Unknown && errToken.value == "ErrorNoPrevious") {
-            errToken = Peek();
-            if (errToken.type != TokenType::EndOfFile) {
-                errToken = LexicalToken(TokenType::Unknown, "", 0, 1, 1);
-            }
-        }
+    if (Peek().type == TokenType::EndOfFile) {
+        LexicalToken errToken = PreviousOptional().value_or(Peek());
         ReportError("Ожидался " + TokenTypeToString(expectedType) + ", но достигнут конец файла", errToken);
         return false;
     }
@@ -166,15 +148,13 @@ bool SyntaxAnalyzer::Match(TokenType expectedType) {
 
 
 bool SyntaxAnalyzer::Check(TokenType type) const {
-    if (IsAtEnd()) {
-        return type == TokenType::EndOfFile;
-    }
+    if (IsAtEndRaw()) return type == TokenType::EndOfFile;
     return Peek().type == type;
 }
 
 
 LexicalToken SyntaxAnalyzer::Consume() {
-    if (!IsAtEnd() && Peek().type != TokenType::EndOfFile) {
+    if (Peek().type != TokenType::EndOfFile) {
         currentTokenIndex_++;
     }
     return Previous();
@@ -182,11 +162,7 @@ LexicalToken SyntaxAnalyzer::Consume() {
 
 const LexicalToken& SyntaxAnalyzer::Peek() const {
     if (currentTokenIndex_ >= tokens_.size()) {
-        static LexicalToken staticEof(TokenType::EndOfFile, "",
-                                      (tokens_.empty() ? 0 : tokens_.back().position + tokens_.back().value.length()),
-                                      (tokens_.empty() ? 1 : tokens_.back().line),
-                                      (tokens_.empty() ? 1 : tokens_.back().column + tokens_.back().value.length()));
-        return tokens_.empty() ? staticEof : tokens_.back();
+        return tokens_.back();
     }
     return tokens_[currentTokenIndex_];
 }
@@ -209,8 +185,13 @@ LexicalToken SyntaxAnalyzer::Previous() const {
     return LexicalToken(TokenType::Unknown, "ErrorNoPrevious", 0, 1, 1);
 }
 
+bool SyntaxAnalyzer::IsAtEndRaw() const {
+    return currentTokenIndex_ >= tokens_.size();
+}
+
+
 bool SyntaxAnalyzer::IsAtEnd() const {
-    return currentTokenIndex_ >= tokens_.size() || (tokens_[currentTokenIndex_].type == TokenType::EndOfFile);
+    return Peek().type == TokenType::EndOfFile;
 }
 
 void SyntaxAnalyzer::ReportError(const std::string& message, const LexicalToken& offendingToken) {
@@ -234,18 +215,16 @@ void SyntaxAnalyzer::ReportError(const std::string& message, size_t position, si
 
 
 void SyntaxAnalyzer::Synchronize(const std::set<TokenType>& recoverySet) {
-    if (IsAtEnd() || Peek().type == TokenType::EndOfFile) return;
+    if (Peek().type == TokenType::EndOfFile) return;
 
     if (recoverySet.find(Peek().type) == recoverySet.end()) {
         Consume();
     }
 
-
-    while (!IsAtEnd() && Peek().type != TokenType::EndOfFile) {
+    while (Peek().type != TokenType::EndOfFile) {
         if (recoverySet.count(Peek().type)) {
             return;
         }
-
         if (Peek().type == TokenType::Semicolon) {
             return;
         }
