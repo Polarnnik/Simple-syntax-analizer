@@ -27,6 +27,9 @@ private:
     void ParseSCANNER_Rule();
     void ParseOPENING_PARENTHESIS();
     void ParseSECOND_VAR();
+    void ParseARG_TYPE();
+    void ParseVAR_IN_PARENS();
+    void ParseSTRING_LITERAL();
     void ParseEND();
 
     void SkipErrorTokens();

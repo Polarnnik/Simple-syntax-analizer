@@ -74,12 +74,10 @@ void SyntaxAnalyzer::ParseNEW() {
     ParseSCANNER_Rule();
 }
 
+
 void SyntaxAnalyzer::ParseSCANNER_Rule() {
     if (!Match(TokenType::ScannerKeyword)) {
-        // Сообщаем об ошибке отсутствия Scanner
-        // Синхронизируем до токенов, которые могут следовать после new
         Synchronize({TokenType::LParen, TokenType::Semicolon, TokenType::EndOfFile});
-        // Если после синхронизации не нашли LParen, прекращаем разбор правила
         if (Peek().type != TokenType::LParen) {
             return;
         }
@@ -89,12 +87,9 @@ void SyntaxAnalyzer::ParseSCANNER_Rule() {
 
 void SyntaxAnalyzer::ParseOPENING_PARENTHESIS() {
     if (!Match(TokenType::LParen)) {
-        Synchronize({TokenType::Identifier, TokenType::RParen, TokenType::Semicolon, TokenType::EndOfFile});
-        if (Peek().type != TokenType::Identifier && Peek().type != TokenType::RParen) {
-            return;
-        }
+        Synchronize({TokenType::Identifier, TokenType::StringLiteral, TokenType::RParen});
     }
-    ParseSECOND_VAR();
+    ParseARG_TYPE();
 }
 
 void SyntaxAnalyzer::ParseSECOND_VAR() {
@@ -110,6 +105,42 @@ void SyntaxAnalyzer::ParseSECOND_VAR() {
     }
     ParseEND();
 }
+
+void SyntaxAnalyzer::ParseARG_TYPE() {
+    if (Check(TokenType::Identifier)) {
+        ParseVAR_IN_PARENS();
+    } else if (Check(TokenType::StringLiteral)) {
+        Consume(); // Пропускаем строковый литерал
+        if (!Match(TokenType::RParen)) {
+            ReportError("Ожидалась ')' после строкового литерала", Peek());
+        }
+        ParseEND();
+    } else if (Match(TokenType::RParen)) {
+        ParseEND();
+    } else {
+        ReportError("Ожидался идентификатор, строка или ')'", Peek());
+        Synchronize({TokenType::Semicolon});
+    }
+}
+
+void SyntaxAnalyzer::ParseVAR_IN_PARENS() {
+    // Потребляем первый идентификатор
+    if (!Match(TokenType::Identifier)) {
+        ReportError("Ожидался идентификатор", Peek());
+    }
+
+    // Дополнительные идентификаторы (опционально)
+    while (Check(TokenType::Identifier)) {
+        Consume();
+    }
+
+    // Проверяем закрывающую скобку
+    if (!Match(TokenType::RParen)) {
+        ReportError("Ожидалась ')' после идентификаторов", Peek());
+    }
+    ParseEND();
+}
+
 
 void SyntaxAnalyzer::ParseEND() {
     if (!Match(TokenType::Semicolon)) {
